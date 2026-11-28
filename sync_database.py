@@ -1,8 +1,13 @@
 from database import Database, DeviceVariable, VariableDataType
 from dbConnection import QueryOrder, Order
+from read_sensor import deviceIP, pingIP
+
 from datetime import datetime, timedelta
 from time import sleep
-import logging
+from threading import Thread
+from os.path import getmtime
+
+import logging, json
 logging.basicConfig(format="%(asctime)s (%(levelname)s) : %(message)s",
                          datefmt="%Y-%m-%d %H:%M:%S",
                          level=logging.INFO)
@@ -11,15 +16,18 @@ logging.basicConfig(format="%(asctime)s (%(levelname)s) : %(message)s",
 
 
 ### Class to represent the smart home devices (Read mode)
-class SmartHomeDevice(object):
+class SmartHomeDevice(Thread):
     def __init__(self,
                  db: Database, 
                  device_id: int):
+
+        Thread.__init__(self)
         self.__id = device_id
         self.__db = db
         device_record = self.sqlDB.fetchFromTable(tableName="devices", 
                                                 columns=["tuya_id", "name", "mac_address", "product_name", 
-                                                         "battery_state", "icon"],                            
+                                                         "battery_state", "icon", "parent_id", "node_id",
+                                                         "api_version", "tuya_key"],                            
                                                 conditions=[f"\"{self.primaryKey('devices')}\"={device_id}"])[0]
         self.__tuya_id = device_record[0]
         self.__name = device_record[1]
@@ -27,11 +35,29 @@ class SmartHomeDevice(object):
         self.__product_name = device_record[3]
         self.__battery_state = device_record[4]
         self.__icon = device_record[5]
+        self.__parent_id = device_record[6]
+        self.__node_id = device_record[7]
+        self.__api = device_record[8]  / 10 if device_record[8] is not None else None 
+        self.__tuya_key = device_record[9]
+
+        #### Use the parent_id to assign a mac address
+        if self.__parent_id is not None and self.__mac_address is None:
+            parent_mac = [ x for x in self.sqlDB.fetchFromTable(tableName = "devices",
+                                                                columns= ["mac_address"],
+                                                                conditions=[f"tuya_id='{self.__parent_id}'"])][0][0]
+            logging.debug(f"SmartHomeDevce() - {self.name} has parent {self.__parent_id} with mac {parent_mac}")
+            self.__mac_address = parent_mac
         
         self.__variables = self.dbConnection.loadVariables(variable_ids = 
                 [x[0] for x in db.sqlDB.fetchFromTable(tableName="device_variables",
                                                        columns=["variable"],
                                                        conditions=[f"\"device\"={device_id}"])])
+        #### Flag to end the thread
+        self.__shut_down = True
+        ### Instance to the tuya device
+        self.__tuya_connection = None
+        #### Check the latest JSON record
+        self.__last_json_backup = datetime.fromtimestamp(0)
         ### first data time stamp
         self.__time_first = datetime.now() 
         ### last data time stamp
@@ -55,6 +81,7 @@ class SmartHomeDevice(object):
                                                limit = 1)]
         
         self.__time_last = datetime.fromtimestamp(last_record[0])
+        self.__empty = False
 
     @property
     def empty(self): return self.__empty
@@ -74,7 +101,24 @@ class SmartHomeDevice(object):
     def earliestRecord(self): return self.__time_first
     @property
     def latestRecord(self): return self.__time_last
-    
+    @property
+    def mac_address(self) : return self.__mac_address
+    @property
+    def node_id(self): return self.__node_id
+    @property
+    def api_version(self): return self.__api
+    @property
+    def ip_address(self):
+        from read_sensor import deviceIP
+        return deviceIP(mac = self.mac_address) if self.mac_address is not None else "255.255.255.3"
+    @property
+    def tuya_key(self): return self.__tuya_key
+
+    def shutDown(self):
+        if not self.__shut_down: 
+            logging.info(f"Shut down {self.name}")
+        self.__shut_down = True
+
     def primaryKey(self, tableName):
         return self.sqlDB.primaryKey(tableName).column_name
 
@@ -146,107 +190,116 @@ class SmartHomeDevice(object):
             return [ (x[0], x[1] * data_field.conversion) for x in records]
         return records
 
-    #### Query the data from the online logs
-    def downloadFromCloud(self, 
-                          cloud_stream,
-                          chunk_size = 1000):
-        logging.info("downloadFromCloud() - Device {dev_name} has data from {start} until {end}".format(
-            dev_name = self.name, 
-            start = self.earliestRecord.strftime('%d.%m.%y %H:%M'),
-            end = self.latestRecord.strftime('%d.%m.%y %H:%M')))
+    def lastRecord(self,
+                   data_field: DeviceVariable):
+        logging.debug(f"lastRecord() - Fetch {data_field.name}'s last record concerning device {self.name}")
+        records = self.dbConnection.fetchRecords(device = self.device_id,
+                                                variable = data_field.id,
+                                                limit = 1)
+        if data_field.dataType == VariableDataType.NUMERIC and data_field.conversion != 1.:
+            return [ (x[0], x[1] * data_field.conversion) for x in records]
+        return records                          
 
-        ### If no data is present we need to download the entire log stream
-        downloaded = 0
-  
-        end_time = datetime.now() 
-        #### Start first with the most recent data
-        downloaded = self._downloadData(cloud_stream = cloud_stream, 
-                                        start_time = end_time - timedelta(days=1), 
-                                        end_time = end_time,
-                                        chunk_size = chunk_size)
-        logging.info(f"Downloaded {downloaded} new data points")
-        return downloaded
-
-    def _downloadData(self, cloud_stream, start_time, end_time, chunk_size = 1000):
-        logging.info("_downloadData() - Fetch new data from the cloud for sensor {name} for the time span from {start} unil {end}".format(
-                      name = self.name, start = start_time.strftime('%d.%m.%y %H:%M'), 
-                      end = end_time.strftime('%d.%m.%y %H:%M')))
-        start_timestamp = int(start_time.timestamp())
-        end_timestamp = int(end_time.timestamp())
-        result = cloud.getdevicelog(self.tuya_id, start_timestamp, end_timestamp, size=chunk_size, evtype=7)
- 
-        if not result["success"] == True:
-            logging.error(f"Failed to retrieve data from cloud {result}")
-            exit(1)
-        logs = result['result']["logs"]
-        nEntries = len(logs)
-        logging.debug(f"Fetched {nEntries} entries from the database")
-        added = 0
-        last_entry = 0
-        earliest_entry = datetime.now().timestamp()
-
-        for entry in logs:
-            if not "code" in entry.keys():
+    def run(self):
+        if self.api_version is None: return
+        self.__shut_down = False
+        current_ip = "0.0.0.0"
+        while not self.__shut_down: 
+            if current_ip != self.ip_address:
+                logging.info(f"run() - {self.name}'s IP address updated from {current_ip} to {self.ip_address}.")
+                self.__tuya_connection = None
+                current_ip = self.ip_address           
+            logging.debug(f"run() - {self.name}, IP address: {current_ip}, online: {pingIP(current_ip)}, API: {self.api_version}, node ID: {self.node_id}, ID: {self.tuya_id}, key: {self.tuya_key}")
+            ### check whether the device is online
+            if not pingIP(current_ip):
+                sleep(1)
                 continue
-            d_type = entry["code"]
-            d_time = int(entry["event_time"])
-            d_status = int(entry["status"])
-            if d_status != 1:
-                logging.warning(f"Skip data point {entry}")
-                continue
+            sleep(60)
+    ### Copy all the data from the cloud which is parsed via the JSON device
+    def copyFromJSONtoSqlite(self, json_device):
+        ### Check whether the tuya id match
+        if json_device.tuya_id != self.tuya_id: 
+            return 0
+        earliest = self.__last_json_backup
+        copied = 0
+        for json_var in json_device.data_fields:
+            logging.debug(f"copyFromJSONtoSqlite() - JSON {json_var.name}")
+            for sqlite_var in self.dataFields:
+                if sqlite_var.name != json_var.name: continue
+                for time, record in json_device.data_payload(field = json_var, earliest = earliest):
+                    if not self.storeRecord( data_field = sqlite_var,
+                                                   record_time = time,
+                                                   value = record):
+                        continue
+                    copied+=1
+                    if time > self.__last_json_backup: self.__last_json_backup = time
+        if copied > 0:
+            self.__last_json_backup = self.__last_json_backup - timedelta(minutes = 5)
+        logging.info(f"copyFromJSONtoSqlite() - Copied {copied} records from json to sqlite for {self.name}")                   
+        return copied
 
-            d_value = entry["value"]
+        
 
-            earliest_entry = min(d_time /1000, earliest_entry)
-            last_entry     = max(d_time / 1000, last_entry)
+def getRunningThreads(thread_lst):
+    return len([0 for th in thread_list if th.isAlive()])
 
 
-            field = self.dataField(field_name = d_type)
-            if field is None: continue
-
-            if self.storeRecord(data_field = field, 
-                                record_time = datetime.fromtimestamp(d_time/ 1000), 
-                                value = d_value):
-                added+=1
-
-        logging.debug(f"_downloadData() - {nEntries} records span the period from {datetime.fromtimestamp(earliest_entry).strftime('%d.%m.%y %H:%M')} until {datetime.fromtimestamp(last_entry).strftime('%d.%m.%y %H:%M')}")
-
-        deltaS = (datetime.fromtimestamp(earliest_entry) - start_time).seconds
-        if nEntries > 1 and deltaS > 10:
-            sleep(15 + deltaS%15)
-            added+=self._downloadData(cloud_stream = cloud_stream, 
-                                       start_time = start_time, 
-                                       end_time = datetime.fromtimestamp(earliest_entry - 1))
-
-        deltaS = (end_time - datetime.fromtimestamp(last_entry)).seconds
-        if nEntries > 1 and deltaS > 10:
-            sleep(15 + deltaS%15)
-            added+=self._downloadData(cloud_stream = cloud_stream, 
-                                       start_time = datetime.fromtimestamp(last_entry+1), 
-                                       end_time = end_time)
-
-        return added
 
 def setupSmartDevices(db_file: str, device_json: str = ""):
     dbObj = Database(db_file)
     devices = []
 
- 
-    if False and dbObj.addTableColumn(tableName = "record_variables",
-                                      columns = [ColumnDef(name="dict_key", d_type = DataTypes.TEXT_TYPE, notNull=False)]) > 0:
-        logging.info("Verkackt")
-    if False and dbObj.addTableColumn(tableName = "devices",
-                columns = [ColumnDef(name="parent_id", d_type= DataTypes.TEXT_TYPE, notNull = False),
-                            ColumnDef(name="node_id", d_type = DataTypes.TEXT_TYPE, notNull = False),
-                            ColumnDef(name="api_version", d_type = DataTypes.INT_TYPE, notNull = False)
-                ]) > 0:
-        logging.info("Koeniglich verkackt")
-    
-    
+#    from dbConnection import ColumnDef, DataTypes
+#    if dbObj.sqlDB.addTableColumn(tableName = "devices",
+#                columns = [ColumnDef(name="parent_id", d_type= DataTypes.TEXT_TYPE, notNull = False),
+#                            ColumnDef(name="node_id", d_type = DataTypes.TEXT_TYPE, notNull = False),
+#                            ColumnDef(name="api_version", d_type = DataTypes.INT_TYPE, notNull = False)
+#                ]) > 0:
+#           
+#       with open(device_json, 'r') as f:
+#            payload = json.load(f)
+#            for dev in payload:
+#                dev_id = [ x for x in dbObj.sqlDB.fetchFromTable(tableName = "devices",
+#                                                                columns=["id"],
+#                                                                conditions=[f"uuid='{dev['uuid']}'"] )][0][0]
+#                if "parent" in dev.keys():
+#                    dbObj.sqlDB.updateRecord(tableName = "devices",
+#                                            columns =["parent_id"],
+#                                            record =[dev['parent']],
+#                                            entry_id = dev_id)
+#                if "node_id" in dev.keys():
+#                    dbObj.sqlDB.updateRecord(tableName = "devices",
+#                                            columns =["node_id"],
+#                                            record =[dev['node_id']],
+#                                            entry_id = dev_id)
+# 
+#                if dev["product_name"] in ["ZX-7952", "RF  \u6e29\u6e7f\u5ea6\u5b50\u8bbe\u5907", "ZX-7785"]:
+#                    dbObj.sqlDB.updateRecord(tableName = "devices",
+#                                            columns =["api_version"],
+#                                            record =[35],
+#                                            entry_id = dev_id)
+#    
+#
+#    dbObj.sqlDB.addTableColumn(tableName = "record_variables",
+#                               columns = [ColumnDef(name="dict_key", d_type = DataTypes.INT_TYPE, notNull=False)])
+#    with open(device_json, 'r') as f:
+#        payload = json.load(f)
+#        for dev in payload:
+#            for key, var in dev["mapping"].items():
+#                name = var["code"]
+#                logging.info(f" {name}, {key}")
+#                var_id = [ x for x in dbObj.sqlDB.fetchFromTable(tableName = "record_variables",
+#                                                                columns=["id"],
+#                                                                conditions=[f"name='{name}'"] )][0][0]
+#                dbObj.sqlDB.updateRecord(tableName="record_variables",
+#                                        columns = ["dict_key"],
+#                                        record = [key],
+#                                        entry_id = var_id)
+#       
+#
+#    
     for dev_id in dbObj.loadDevices(device_json):
         devices.append(SmartHomeDevice( db = dbObj, device_id = dev_id))
-    
-    
 
     ### Floating point values with one digit precision
     dbObj.defineConversion("va_temperature" , 0.1)
@@ -269,21 +322,30 @@ def setupArgParser():
                                         default="devices.json")
     parser.add_argument("--dataBase", help="Directory where the JSON database is stored",
                         default=f"{getenv('PWD')}/data_records/records.db")
+    parser.add_argument("--jsonRecords", help="Place where the data records from the cloud are located", 
+                        default="/var/www/html/temperature_flat/records/")
     return parser
 
 
 if __name__ == "__main__":
     args = setupArgParser().parse_args()
     devices = setupSmartDevices(db_file = args.dataBase, device_json = args.deviceJSON)
-    import tinytuya
-    try:
-        cloud = tinytuya.Cloud()
-    except Exception as e:
-        logging.error(f"Failed to initialize cloud connection {e}")
-        exit(1)
+    # import tinytuya
+    # try:
+    #     cloud = tinytuya.Cloud()
+    # except Exception as e:
+    #     logging.error(f"Failed to initialize cloud connection {e}")
+    #     exit(1)
 
-    for dev in range(len(devices)):
-        devices[dev].downloadFromCloud(cloud_stream = cloud)
-        devices[dev] = None
-
-
+    ## for dev in devices:
+    ##     dev.start()
+    
+    while getRunningThreads(devices) > 0:
+        try:
+            sleep(60)
+        except KeyboardInterrupt:
+            for dev in devices:
+                dev.shutDown()
+            
+    
+    
