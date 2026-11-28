@@ -34,6 +34,7 @@ class DeviceVariable(object):
         self.__discrete = variable_record[6]
         self.__conversion = variable_record[7]
         self.__label = variable_record[8]
+        self.__dict_key = variable_record[9]
 
         if self.__label is None: self.__label =""
 
@@ -69,6 +70,8 @@ class DeviceVariable(object):
     def unit(self): return self.__unit
     @property
     def label(self): return self.__label
+    @property
+    def mapping_key(self): return self.__dict_key
 
 class Database(object):
     def __init__(self, database_path):
@@ -115,7 +118,7 @@ class Database(object):
         if "record_variables" not in self.sqlDB.tableNames:
             self.sqlDB.createTable("record_variables",             
             [ColumnDef(name="id", d_type = DataTypes.INT_TYPE, primary=True),
-             ColumnDef(name="dict_key", d_type = DataTypes.TEXT_TYPE, notNull=False),
+             ColumnDef(name="dict_key", d_type = DataTypes.INT_TYPE, notNull=False),
              ColumnDef(name="name", d_type = DataTypes.TEXT_TYPE, notNull=True),
              ColumnDef(name="label", d_type = DataTypes.TEXT_TYPE, notNull=False),
              ColumnDef(name="type", d_type = DataTypes.TEXT_TYPE, notNull=True),
@@ -280,7 +283,7 @@ class Database(object):
             self._check_record_variables(device = self.sqlDB.insertRecord(tableName="devices",
                                                                          columns= columns,
                                                                          record = new_record),
-                                     mapping = entry["mapping"])
+                                         mapping = entry["mapping"])
 
         return [x[0] for x in self.sqlDB.fetchFromTable(tableName="devices", 
                                                         columns=[self.sqlDB.primaryKey("devices").column_name])]
@@ -293,7 +296,8 @@ class Database(object):
             n_records = len(self.sqlDB.fetchFromTable(tableName = "record_variables",
                                                   columns=[self.sqlDB.primaryKey("record_variables").column_name],
                                                   conditions=[f"name=\"{record_name}\"",
-                                                           f"type=\"{d_type}\""]))
+                                                              f"type=\"{d_type}\"",
+                                                              f"dict_key={key}"]))
             if n_records > 1:
                 raise RuntimeError(f"_check_record_variables() - The record {record_name} is twice in the database")
             if n_records > 0:
@@ -312,16 +316,17 @@ class Database(object):
                         new_record+=[",".join(variable["values"][x])]
                         columns+=["discrete"]
             self.sqlDB.insertRecord(tableName = "record_variables",
-                              columns=columns,
-                              record=new_record)
+                                    columns=columns,
+                                    record=new_record)
         #### 
-        for _, variable in mapping.items():
+        for key, variable in mapping.items():
             record_name = variable["code"]
             d_type = variable["type"]
             record_id = self.sqlDB.fetchFromTable(tableName = "record_variables",
                                                   columns=[self.sqlDB.primaryKey("record_variables").column_name],
                                                   conditions=[f"name=\"{record_name}\"",
-                                                           f"type=\"{d_type}\""])[0][0]
+                                                              f"type=\"{d_type}\"",
+                                                              f"dict_key={key}"])[0][0]
             conn_record = len(self.sqlDB.fetchFromTable(tableName = "device_variables",
                                                  columns =[self.sqlDB.primaryKey("device_variables").column_name],
                                                  conditions=[f"\"variable\"={record_id}",
@@ -330,6 +335,7 @@ class Database(object):
                 raise RuntimeError(f"_check_record_variables() - The record {record_name} is connected twice to sensor {device}")
             if conn_record > 0:
                 logging.debug(f"_check_record_variables() - The record {record_name} is already connected to sensor {device}")
+                continue
             self.sqlDB.insertRecord(tableName = "device_variables",
                                     columns=["variable", "device"],
                                     record =[record_id, device])
@@ -338,7 +344,8 @@ class Database(object):
         
         conditions = [" OR ".join([f"{self.sqlDB.primaryKey('record_variables').column_name}={id}" for id in variable_ids])] if len(variable_ids) else []
         variable_record = self.sqlDB.fetchFromTable(tableName="record_variables",
-                                                    columns=["id", "name", "type", "unit", "min", "max", "discrete", "conversion", "label"],
+                                                    columns=["id", "name", "type", "unit", "min", "max", 
+                                                             "discrete", "conversion", "label", "dict_key"],
                                                     conditions=conditions)
         if len(variable_ids) > 0 and len(variable_record) != len(variable_ids):
             raise RuntimeError("SmartHomeDevice() - Cannot retrieve the associated variables")  
@@ -351,7 +358,8 @@ class Database(object):
                     device:int,
                     variable:int,
                     start_time = None,
-                    end_time = None):
+                    end_time = None,
+                    limit = -1):
         conditions=[f"\"variable\"={variable}",
                      f"\"device\"={device}"]
         if isinstance(start_time, datetime):
@@ -362,13 +370,14 @@ class Database(object):
                                                                             columns=["record_time", "value"],
                                                                             conditions = conditions,
                                                                             order = [QueryOrder(column="record_time",
-                                                                                                order=Order.ASC)])]
+                                                                                                order=Order.DESC)],
+                                                                            limit = limit)]
 
 
 if __name__ == "__main__":
     from os import system
     # system("rm test.db")
-    test_db = Database("test.db")
+    test_db = Database("./test.db")
     test_db.loadDevices()
 
     test_db.sqlDB.addTableColumn(tableName="average_values",

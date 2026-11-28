@@ -233,10 +233,10 @@ def calcCosts(device, field, ignorePastDays = True):
 
         consumption = 0.
         costs = 0.
-        last_time = record[0][0]
+        last_time = record[-1][0]
         electric_tarif = CostTable()
         logging.debug(f"calcCosts() - Cost table\n{electric_tarif}")
-        for time, consumed in record:
+        for time, consumed in reversed(record):
             costs+= electric_tarif.price(start_clock = last_time, end_clock = time, consumed_kwH = consumed)
             consumption+=consumed
             last_time = time
@@ -254,17 +254,21 @@ def calcCosts(device, field, ignorePastDays = True):
                                        entry_id=record_id[0][0])
 
 
+
+def updateSummaryTable(device, 
+                       ignorePastDays = False,
+                       avg_observables = ["va_humidity", "va_temperature"]):
+    logging.debug(f"updateSummaryTable() - Analyze device {device.name} that stores data {device.earliestRecord.strftime('%d.%m.%y %H:%M')} until {device.latestRecord.strftime('%d.%m.%y %H:%M')}")
+    for var in device.dataFields:
+        if var.name in avg_observables: 
+            calcDailyAverage(device = device, field = var, ignorePastDays=ignorePastDays)
+        elif var.name == "add_ele":
+            calcCosts(device = device, field = var, ignorePastDays=ignorePastDays)   
+
 if __name__=="__main__":
     from sync_database import setupSmartDevices
 
     args = setupArgParser().parse_args()
-
     for device in setupSmartDevices(db_file = args.dataBase):
-        logging.debug(f"Analyze device {device.name} that stores data {device.earliestRecord.strftime('%d.%m.%y %H:%M')} until {device.latestRecord.strftime('%d.%m.%y %H:%M')}")
-        for var in device.dataFields:
-            if var.name in args.averageVars: 
-                calcDailyAverage(device = device, field = var, ignorePastDays=args.reDoAll)
-            elif var.name == "add_ele":
-                calcCosts(device = device, field = var, ignorePastDays=args.reDoAll)
-               
-
+        updateSummaryTable(device = device, ignorePastDays = args.reDoAll, 
+                           avg_observables = args.averageVars )
