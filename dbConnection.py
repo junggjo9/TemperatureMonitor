@@ -300,4 +300,4 @@ class DbConnection(object):
                 self.instance.commit()
             self.__tables[tableName].append(append_me)
             added+=1
-    return added
+        return added
