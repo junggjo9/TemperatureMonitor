@@ -198,10 +198,7 @@ class SmartHomeDevice(Thread):
         records = self.dbConnection.fetchRecords(device = self.device_id,
                                                 variable = data_field.id,
                                                 limit = 1)
-        if len(records) == 0: return records
-        if data_field.dataType == VariableDataType.NUMERIC and data_field.conversion != 1.:
-            return [ (x[0], x[1] * data_field.conversion) for x in records][0]
-        return records[0]                          
+        return records[0] if len(records) > 0 else []
 
     def run(self):
         self.__shut_down = self.api_version is None
@@ -218,11 +215,41 @@ class SmartHomeDevice(Thread):
                 continue
             #
             #
+            if self.__tuya_connection is None:
+                try:
+                    import tinytuya
+                except Exception as e:
+                    logging.error(f"Failed to initialize cloud connection {e}")
+                    break
+                
+                self.__tuya_connection = tinytuya.OutletDevice(
+                            dev_id=self.tuya_id,
+                            address=current_ip,
+                            local_key=self.tuya_key,
+                            node_id  = self.node_id,
+                            version=self.api_version)
+       
+            
+            device_code = self.__tuya_connection.status()
+            if 'Error' in device_code.keys():
+                logging.warning(f"run() - {self.name}, code {device_code} ")
+                sleep(30)
+                continue
+            logging.debug(f"run() - {self.name}, code {device_code} ")
+            device_code = device_code['dps']
             for d_field in self.dataFields:
+                if not f"{d_field.mapping_key}" in device_code.keys(): continue
+                current_record = device_code[f"{d_field.mapping_key}"]
                 latest_dev_record = self.latestPayload(data_field = d_field)
-                if len(latest_dev_record) == 0: continue
-                logging.info(f"run() - {self.name}, variable: {d_field.name}, key: {d_field.mapping_key}, latestRecord: {latest_dev_record[1]} @ {latest_dev_record[0].strftime("%d.%m.%y %H:%M:%S")}")
-
+                if len(latest_dev_record) == 0: 
+                    continue
+                ref_time, ref_value = latest_dev_record
+            
+                logging.debug(f"run() - {self.name}, variable: {d_field.name}, key: {d_field.mapping_key}, latestRecord: {ref_value} @ {ref_time.strftime("%d.%m.%y %H:%M:%S")}, current_record {current_record}")
+                if ref_value != current_record:
+                    self.storeRecord( data_field = d_field,
+                                      record_time = datetime.now(),
+                                      value = current_record)
             sleep(30)
         logging.info(f"run() - Terminate monitoring of {self.name}")
     ### Copy all the data from the cloud which is parsed via the JSON device
@@ -238,8 +265,8 @@ class SmartHomeDevice(Thread):
                 if sqlite_var.name != json_var.name: continue
                 for time, record in json_device.data_payload(field = json_var, earliest = earliest):
                     if not self.storeRecord( data_field = sqlite_var,
-                                                   record_time = time,
-                                                   value = record):
+                                             record_time = time,
+                                             value = record):
                         continue
                     copied+=1
                     if time > self.__last_json_backup: self.__last_json_backup = time
