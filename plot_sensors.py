@@ -154,6 +154,10 @@ def setupArgParser():
                         nargs="+", default=["Outside", "Station"])
     return parser
 
+def 
+
+
+
 if __name__== "__main__":
     args = setupArgParser().parse_args()
     devices = setupSmartDevices(db_file = args.dataBase)

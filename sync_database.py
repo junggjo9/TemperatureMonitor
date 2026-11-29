@@ -132,7 +132,7 @@ class SmartHomeDevice(Thread):
                     data_field: DeviceVariable,
                     record_time: datetime,
                     value):
-        if data_field.name not in ["va_temperature", "va_humidity", "battery_percentage" , "battery_state"
+        if data_field.name not in ["va_temperature", "va_humidity", "battery_percentage" , "battery_state",
                                 ## Radiator power consumption
                                    "cur_current", "cur_voltage", "cur_power", "add_ele",
                                     ### Radiator calibration
@@ -172,8 +172,9 @@ class SmartHomeDevice(Thread):
     def payload(self, 
                 data_field: DeviceVariable,
                 start_time = datetime.fromtimestamp(0),
-                end_time = datetime.now(),
+                end_time = None,
                 padEdges = True):
+        if end_time is None: end_time = datetime.now()
         """Fetch the records of a data field in [start_time, end_time]. If padEdges is set, the first & last
            values are copied to start_time & end_time. This is fine for state-like quantities (temperature, ...),
            but must be disabled for incremental quantities (e.g. consumed energy) as it double counts them."""
@@ -204,6 +205,7 @@ class SmartHomeDevice(Thread):
         self.__shut_down = self.api_version is None
         current_ip = "0.0.0.0"
         while not self.__shut_down: 
+            continue
             if current_ip != self.ip_address:
                 logging.info(f"run() - {self.name}'s IP address updated from {current_ip} to {self.ip_address}.")
                 self.__tuya_connection = None
@@ -286,55 +288,6 @@ def setupSmartDevices(db_file: str, device_json: str = ""):
     dbObj = Database(db_file)
     devices = []
 
-#    from dbConnection import ColumnDef, DataTypes
-#    if dbObj.sqlDB.addTableColumn(tableName = "devices",
-#                columns = [ColumnDef(name="parent_id", d_type= DataTypes.TEXT_TYPE, notNull = False),
-#                            ColumnDef(name="node_id", d_type = DataTypes.TEXT_TYPE, notNull = False),
-#                            ColumnDef(name="api_version", d_type = DataTypes.INT_TYPE, notNull = False)
-#                ]) > 0:
-#           
-#       with open(device_json, 'r') as f:
-#            payload = json.load(f)
-#            for dev in payload:
-#                dev_id = [ x for x in dbObj.sqlDB.fetchFromTable(tableName = "devices",
-#                                                                columns=["id"],
-#                                                                conditions=[f"uuid='{dev['uuid']}'"] )][0][0]
-#                if "parent" in dev.keys():
-#                    dbObj.sqlDB.updateRecord(tableName = "devices",
-#                                            columns =["parent_id"],
-#                                            record =[dev['parent']],
-#                                            entry_id = dev_id)
-#                if "node_id" in dev.keys():
-#                    dbObj.sqlDB.updateRecord(tableName = "devices",
-#                                            columns =["node_id"],
-#                                            record =[dev['node_id']],
-#                                            entry_id = dev_id)
-# 
-#                if dev["product_name"] in ["ZX-7952", "RF  \u6e29\u6e7f\u5ea6\u5b50\u8bbe\u5907", "ZX-7785"]:
-#                    dbObj.sqlDB.updateRecord(tableName = "devices",
-#                                            columns =["api_version"],
-#                                            record =[35],
-#                                            entry_id = dev_id)
-#    
-#
-#    dbObj.sqlDB.addTableColumn(tableName = "record_variables",
-#                               columns = [ColumnDef(name="dict_key", d_type = DataTypes.INT_TYPE, notNull=False)])
-#    with open(device_json, 'r') as f:
-#        payload = json.load(f)
-#        for dev in payload:
-#            for key, var in dev["mapping"].items():
-#                name = var["code"]
-#                logging.info(f" {name}, {key}")
-#                var_id = [ x for x in dbObj.sqlDB.fetchFromTable(tableName = "record_variables",
-#                                                                columns=["id"],
-#                                                                conditions=[f"name='{name}'"] )][0][0]
-#                dbObj.sqlDB.updateRecord(tableName="record_variables",
-#                                        columns = ["dict_key"],
-#                                        record = [key],
-#                                        entry_id = var_id)
-#       
-#
-#    
     for dev_id in dbObj.loadDevices(device_json):
         devices.append(SmartHomeDevice( db = dbObj, device_id = dev_id))
 
@@ -399,13 +352,6 @@ def checkCloudUpdate(sqlite_dev:list,
 if __name__ == "__main__":
     args = setupArgParser().parse_args()
     devices = setupSmartDevices(db_file = args.dataBase, device_json = args.deviceJSON)
-    # import tinytuya
-    # try:
-    #     cloud = tinytuya.Cloud()
-    # except Exception as e:
-    #     logging.error(f"Failed to initialize cloud connection {e}")
-    #     exit(1)
-    
     cloud_time_stamp = modifiedTime(record_dir = args.jsonRecords,
                                     selectMin = False) 
     for dev in devices:
@@ -420,12 +366,23 @@ if __name__ == "__main__":
             for dev in devices: dev.shutDown()
             system(f"rm {stop_file}")
         
+        #### Check first whether there are new entries from the cloud
         cloud_time_stamp = checkCloudUpdate(sqlite_dev = devices,
                                             device_json = args.deviceJSON,
                                             record_dir = args.jsonRecords,
                                             last_bkp = cloud_time_stamp)
+
+        ### Re-evaluate the summaries
+        summary_updated = False
+        for device in devices:
+            if (datetime.now() - device.latestRecord).total_seconds() < 120000:
+                from curve_analysis import updateSummaryTable
+                updateSummaryTable(device = device)
+                summary_updated = True
+                
+
         try:
-            sleep(60)
+            sleep(60 *( 1 + summary_updated))
         except KeyboardInterrupt:
             for dev in devices:
                 dev.shutDown()
