@@ -5,7 +5,8 @@ from read_sensor import deviceIP, pingIP
 from datetime import datetime, timedelta
 from time import sleep
 from threading import Thread
-from os.path import getmtime
+from os.path import getmtime, exists
+from os import system, listdir
 
 import logging, json
 logging.basicConfig(format="%(asctime)s (%(levelname)s) : %(message)s",
@@ -113,6 +114,8 @@ class SmartHomeDevice(Thread):
         return deviceIP(mac = self.mac_address) if self.mac_address is not None else "255.255.255.3"
     @property
     def tuya_key(self): return self.__tuya_key
+    @property
+    def last_cloud_update(self): return self.__last_json_backup
 
     def shutDown(self):
         if not self.__shut_down: 
@@ -201,8 +204,7 @@ class SmartHomeDevice(Thread):
         return records                          
 
     def run(self):
-        if self.api_version is None: return
-        self.__shut_down = False
+        self.__shut_down = self.api_version is None
         current_ip = "0.0.0.0"
         while not self.__shut_down: 
             if current_ip != self.ip_address:
@@ -214,7 +216,9 @@ class SmartHomeDevice(Thread):
             if not pingIP(current_ip):
                 sleep(1)
                 continue
-            sleep(60)
+
+            sleep(30)
+        logging.info(f"run() - Terminate monitoring of {self.name}")
     ### Copy all the data from the cloud which is parsed via the JSON device
     def copyFromJSONtoSqlite(self, json_device):
         ### Check whether the tuya id match
@@ -240,8 +244,8 @@ class SmartHomeDevice(Thread):
 
         
 
-def getRunningThreads(thread_lst):
-    return len([0 for th in thread_list if th.isAlive()])
+def getRunningThreads(thread_list):
+    return len([0 for th in thread_list if th.is_alive()])
 
 
 
@@ -327,6 +331,28 @@ def setupArgParser():
     return parser
 
 
+def checkCloudUpdate(sqlite_dev:list, 
+                     device_json:str,
+                     record_dir:str):
+    logging.debug(f"checkCloudUpdate() - Check wheher new cloud entries have been pushed to {record_dir}")
+    mod_times = sorted([getmtime(f"{record_dir}/{x}") for x in listdir(record_dir)])
+    last_download = datetime.fromtimestamp(mod_times[-1])
+    first_download = datetime.fromtimestamp(mod_times[0])
+    logging.debug(f"checkCloudUpdate() - {last_download.strftime("%d.%m.%y %H:%M:%S")} - {first_download.strftime("%d.%m.%y %H:%M:%S")}")
+    if (last_download - first_download).total_seconds() > 5*60:
+        logging.debug(f"checkCloudUpdate() - Ran exactly into the cloud update")
+        return
+    first_dev = min([dev.last_cloud_update for dev in sqlite_dev])
+
+    if first_dev < last_download:
+        from copy_from_json import copyFromJSONtoSqlite
+        copyFromJSONtoSqlite(sqlite_dev = sqlite_dev,
+                             device_json = device_json,
+                             record_dir = record_dir)
+        sleep(600)
+# strftime("%d.%m.%y %H:%M")
+
+
 if __name__ == "__main__":
     args = setupArgParser().parse_args()
     devices = setupSmartDevices(db_file = args.dataBase, device_json = args.deviceJSON)
@@ -337,10 +363,22 @@ if __name__ == "__main__":
     #     logging.error(f"Failed to initialize cloud connection {e}")
     #     exit(1)
 
-    ## for dev in devices:
-    ##     dev.start()
+    for dev in devices:
+        dev.start()
+    stop_file = f"{args.dataBase[ : args.dataBase.rfind("/")]}/stop_monitor.break"
+    logging.info(f"sync_database - Run until abrupt signal arrives or '{stop_file}' appears")
     
+    logging.info(f"")
     while getRunningThreads(devices) > 0:
+        ## first try to check whether the stop break is set
+        if exists(stop_file):
+            logging.info("sync_database - Stop the script")
+            for dev in devices: dev.shutDown()
+            system(f"rm {stop_file}")
+        
+        checkCloudUpdate(sqlite_dev = devices,
+                         device_json = args.deviceJSON,
+                         record_dir = args.jsonRecords)
         try:
             sleep(60)
         except KeyboardInterrupt:

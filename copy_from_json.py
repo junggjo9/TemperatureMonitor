@@ -7,10 +7,12 @@ logging.basicConfig(format="%(asctime)s (%(levelname)s) : %(message)s",
 
 def copyFromJSONtoSqlite(sqlite_dev:list, 
                          device_json:str,
-                         record_dir:str = "data_records/"):
+                         record_dir:str = "data_records/",
+                         load_only:list = []):
     from read_sensor import loadSensorsFromJSON
 
-    json_dev = loadSensorsFromJSON(device_json)
+    json_dev = loadSensorsFromJSON(json_config = device_json,
+                                   restrict = load_only)
 
     for dev in range(len(json_dev)):
         json_dev[dev].load_local_db(record_dir)
