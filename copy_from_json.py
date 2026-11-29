@@ -13,7 +13,7 @@ def copyFromJSONtoSqlite(sqlite_dev:list,
 
     json_dev = loadSensorsFromJSON(json_config = device_json,
                                    restrict = load_only)
-
+    logging.info("copyFromJSONtoSqlite() - Update databases from cloud")
     for dev in range(len(json_dev)):
         json_dev[dev].load_local_db(record_dir)
         for sql in range(len(sqlite_dev)):

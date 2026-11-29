@@ -115,7 +115,7 @@ class DbConnection(object):
 
         self.__path = database_path
         ### Database pointer
-        self.__db = sqlite3.connect(self.__path)
+        self.__db = sqlite3.connect(self.__path,check_same_thread=False)
         ### Internal dictionary to cache which tables are held
         self.__tables = {}
         ##### Internal thread lock
