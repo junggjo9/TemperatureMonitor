@@ -154,13 +154,13 @@ def setupArgParser():
                         nargs="+", default=["Outside", "Station"])
     return parser
 
- 
 
-
-
-if __name__== "__main__":
-    args = setupArgParser().parse_args()
-    devices = setupSmartDevices(db_file = args.dataBase)
+def launchPlottingChain(devices: list,
+                        curve: str,
+                        outFolder: str,
+                        excludeFromSummary: list = ["Outside", "Station"],
+                        singleCurves: bool = True,
+                        plotPeriod = 7):
     import matplotlib.pyplot as plt
     import matplotlib.dates as mdates
 
@@ -171,20 +171,20 @@ if __name__== "__main__":
     plots = []
 
     for d_field in db.loadVariables():
-        if d_field.name.find(args.curve) == -1: continue
+        if d_field.name.find(curve) == -1: continue
 
-        yLabel = "{label} [{unit}]".format(label = args.curve if len(d_field.label) == 0 else d_field.label,
+        yLabel = "{label} [{unit}]".format(label = curve if len(d_field.label) == 0 else d_field.label,
                                            unit = d_field.unit)
-        summaryPlot = PlotContent(plot_path=f"{args.outFolder}/{d_field.name}.pdf", yLabel=yLabel,
-                                  title= f"{args.curve} evolution in G503 - last update {now.strftime('%d.%m.%y %H:%M')}")
+        summaryPlot = PlotContent(plot_path=f"{outFolder}/{d_field.name}.pdf", yLabel=yLabel,
+                                  title= f"{curve} evolution in G503 - last update {now.strftime('%d.%m.%y %H:%M')}")
 
         for dev in devices:
-            if not args.singleCurves and dev.name in args.excludeFromSummary: continue
+            if not singleCurves and dev.name in excludeFromSummary: continue
            
             if start_day is None or dev.earliestRecord < start_day: 
                 start_day = dev.earliestRecord
             time_series = fillAuxiliaryPoints(dev.payload(data_field=d_field, 
-                                                          start_time=now - timedelta(days=args.plotPeriod),
+                                                          start_time=now - timedelta(days=plotPeriod),
                                                           end_time = now))
             if len(time_series) == 0: 
                 continue
@@ -192,20 +192,20 @@ if __name__== "__main__":
             ### Define the legend
             time_series24h = [x for x in time_series if x[0] > now - timedelta(days=1)]
             mean, stdDev = calcMeanObservable(time_series24h)
-            coldTime = periodBelowThreshold(time_series24h) if args.curve == "temperature" else 0
+            coldTime = periodBelowThreshold(time_series24h) if curve == "temperature" else 0
 
             dev_histo = Histogram(times=[t for t, _ in time_series], values=[x  for _, x in time_series],  
                                   label="{name} room (Last 24h: {mean:.1f} $\\pm$ {stdDev:.1f} {unit}){extra}".format(
                                             name = dev.name, mean=mean, stdDev=stdDev, unit=d_field.unit,
-                                            extra = f", too cold: {timedelta(seconds=coldTime)}" if args.curve == "temperature" and coldTime > 60*60*2 else "" ) )
-            if not dev.name in args.excludeFromSummary: 
+                                            extra = f", too cold: {timedelta(seconds=int(coldTime))}" if curve == "temperature" and coldTime > 60*60*2 else "" ) )
+            if not dev.name in excludeFromSummary: 
                 summaryPlot.addHisto(dev_histo)
-            if args.singleCurves:
-                deviceCurve = PlotContent(plot_path=f"{args.outFolder}/devices/{dev.name}/{d_field.name}.pdf", yLabel=yLabel,
+            if singleCurves:
+                deviceCurve = PlotContent(plot_path=f"{outFolder}/devices/{dev.name}/{d_field.name}.pdf", yLabel=yLabel,
                                           title="{label} evolution in G503 ({sensor_name}) - Last 24h: {mean:.1f} $\\pm$ {stdDev:.1f} {unit}{extra} - {update_time} ".format(
-                                                label = args.curve if len(d_field.label) == 0 else d_field.label,
+                                                label = curve if len(d_field.label) == 0 else d_field.label,
                                                 sensor_name = dev.name, mean=mean, stdDev=stdDev, unit=d_field.unit,
-                                                extra = f" - too cold: {timedelta(seconds=coldTime)}" if args.curve == "temperature" and coldTime > 60*60*2 else "",
+                                                extra = f" - too cold: {timedelta(seconds=coldTime)}" if curve == "temperature" and coldTime > 60*60*2 else "",
                                                 update_time=now.strftime('%d.%m.%y %H:%M') ) 
                                           )
                 deviceCurve.addHisto(dev_histo)
@@ -220,9 +220,9 @@ if __name__== "__main__":
 
         for day in range((end_day - start_day).days +1):
             today = start_day + timedelta(days = day)
-            summaryPlot = PlotContent(plot_path=f"{args.outFolder}/daily/{d_field.name}_{today.strftime('%y-%m-%d')}.pdf",
+            summaryPlot = PlotContent(plot_path=f"{outFolder}/daily/{d_field.name}_{today.strftime('%y-%m-%d')}.pdf",
                                       yLabel=yLabel, xDateFormat="%H:%M",
-                                      title= f"{args.curve} evolution in G503 - recorded @ {today.strftime('%d.%m.%y')}")
+                                      title= f"{curve} evolution in G503 - recorded @ {today.strftime('%d.%m.%y')}")
             ###
             date = int(today.timestamp())
             ### Check whether the summary values have been updated recently
@@ -238,9 +238,9 @@ if __name__== "__main__":
             
             logging.info(f"Check device records @ {today.strftime('%d.%m.%y')} ")
             for dev in devices:
-                figure_name=f"{args.outFolder}/daily/{dev.name}/{d_field.name}_{today.strftime('%d.%m.%y')}.pdf"
+                figure_name=f"{outFolder}/daily/{dev.name}/{d_field.name}_{today.strftime('%d.%m.%y')}.pdf"
                 stored_avg = dev.sqlDB.fetchFromTable(tableName="average_values",
-                                                        columns=["mean", "stdDev"] + (["alarmPeriod"] if args.curve == "temperature" else []),
+                                                        columns=["mean", "stdDev"] + (["alarmPeriod"] if curve == "temperature" else []),
                                                         conditions=[f"device={dev.device_id}",
                                                                     f"variable={d_field.id}",
                                                                     f"date={date}"])
@@ -260,15 +260,15 @@ if __name__== "__main__":
                                                 name = dev.name, mean=mean, stdDev=stdDev, unit=d_field.unit,
                                                 extra = f", too cold: {timedelta(seconds=coldTime)}" if coldTime is not None and coldTime > 60*60*2 else "" ) )
 
-                if args.singleCurves and (not exists(figure_name) or (now - today).days <=1):
+                if singleCurves and (not exists(figure_name) or (now - today).days <=1):
                     deviceCurve = PlotContent(plot_path=figure_name, yLabel=yLabel, xDateFormat="%H:%M",
                                           title="{label} evolution in G503 ({sensor_name})  - recorded @ {record_day}".format(
-                                                    label = args.curve if len(d_field.label) == 0 else d_field.label,
+                                                    label = curve if len(d_field.label) == 0 else d_field.label,
                                                     sensor_name = dev.name,
                                                     record_day = today.strftime('%d.%m.%y')))
                     deviceCurve.addHisto(dev_histo)
                     plots.append(deviceCurve)    
-                if not dev.name in args.excludeFromSummary: 
+                if not dev.name in excludeFromSummary: 
                     summaryPlot.addHisto(dev_histo)
 
             if summaryPlot.nHistos > 0: plots.append(summaryPlot)
@@ -281,14 +281,14 @@ if __name__== "__main__":
             start_day = start_month + relativedelta(months = month)
             end_day = start_day + relativedelta(months=1)
             
-            summaryPlot = PlotContent(plot_path=f"{args.outFolder}/average/{d_field.name}_{start_day.strftime('%b%y')}.pdf",
+            summaryPlot = PlotContent(plot_path=f"{outFolder}/average/{d_field.name}_{start_day.strftime('%b%y')}.pdf",
                                       xLabel="date", yLabel=f"daily average {yLabel}", xDateFormat="%d.%m.%y")
-            tooColdPlot = PlotContent(plot_path=f"{args.outFolder}/average/low_temperature_{start_day.strftime('%b%y')}.pdf",
+            tooColdPlot = PlotContent(plot_path=f"{outFolder}/average/low_temperature_{start_day.strftime('%b%y')}.pdf",
                                       xLabel="date", yLabel="time below 18 degrees [h]", xDateFormat="%d.%m.%y",
                                       countThreshold=6, countLabel="Days with > 6 h below 18 degrees")
 
             for dev in devices:
-                if dev.name in args.excludeFromSummary: continue
+                if dev.name in excludeFromSummary: continue
                 time_series = dev.sqlDB.fetchFromTable(tableName="average_values",
                                                        columns=["date", "mean", "stdDev", "lastUpdate"],
                                                        conditions=[f"device={dev.device_id}",
@@ -325,5 +325,14 @@ if __name__== "__main__":
 
     ### Draw all collected plots
     drawPlots(plots)
-        
  
+
+
+if __name__== "__main__":
+    args = setupArgParser().parse_args()
+    launchPlottingChain(devices = setupSmartDevices(db_file = args.dataBase),
+                        curve = args.curve,
+                        outFolder = args.outFolder,
+                        excludeFromSummary = args.excludeFromSummary,
+                        singleCurves = args.singleCurves,
+                        plotPeriod = args.plotPeriod)

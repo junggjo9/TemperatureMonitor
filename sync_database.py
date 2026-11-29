@@ -181,9 +181,10 @@ class SmartHomeDevice(Thread):
         records =  self.dbConnection.fetchRecords(device = self.device_id,
                                                   variable = data_field.id,
                                                   start_time = start_time,
-                                                  end_time = end_time)
+                                                  end_time = end_time,
+                                                  order = Order.ASC)
         if len(records) == 0: return records
-        if padEdges and self.earliestRecord < start_time:
+        if padEdges and start_time < self.earliestRecord:
             records.insert(0, [start_time, records[0][1]])
 
         if padEdges and self.latestRecord < end_time:
@@ -198,7 +199,8 @@ class SmartHomeDevice(Thread):
         logging.debug(f"lastRecord() - Fetch {data_field.name}'s last record concerning device {self.name}")
         records = self.dbConnection.fetchRecords(device = self.device_id,
                                                 variable = data_field.id,
-                                                limit = 1)
+                                                limit = 1,
+                                                order = Order.DESC)
         return records[0] if len(records) > 0 else []
 
     def run(self):
@@ -314,6 +316,8 @@ def setupArgParser():
                         default=f"{getenv('PWD')}/data_records/records.db")
     parser.add_argument("--jsonRecords", help="Place where the data records from the cloud are located", 
                         default="/var/www/html/temperature_flat/records/")
+    parser.add_argument("--plotFolder", help="Place where the data records from the cloud are located", 
+                        default="/var/www/html/temperature_flat/plots/")
     return parser
 
 
@@ -381,7 +385,15 @@ if __name__ == "__main__":
                 updateSummaryTable(device = device)
                 summary_updated = True
                 
-
+        if summary_updated:
+            curves = ["va_temperature", "va_humidity"]
+            from plot_sensors import launchPlottingChain
+            for curve in curves:
+                launchPlottingChain(devices = devices,
+                                    curve = curve,
+                                    outFolder = args.plotFolder,
+                                    singleCurves = True,
+                                    plotPeriod = 7)
         try:
             sleep(60 *( 1 + summary_updated))
         except KeyboardInterrupt:

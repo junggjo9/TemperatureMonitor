@@ -359,7 +359,8 @@ class Database(object):
                     variable:int,
                     start_time = None,
                     end_time = None,
-                    limit = -1):
+                    limit = -1,
+                    order = Order.ASC):
         conditions=[f"\"variable\"={variable}",
                      f"\"device\"={device}"]
         if isinstance(start_time, datetime):
@@ -370,7 +371,7 @@ class Database(object):
                                                                             columns=["record_time", "value"],
                                                                             conditions = conditions,
                                                                             order = [QueryOrder(column="record_time",
-                                                                                                order=Order.DESC)],
+                                                                                                order=order)],
                                                                             limit = limit)]
 
 

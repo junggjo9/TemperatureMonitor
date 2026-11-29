@@ -233,10 +233,10 @@ def calcCosts(device, field, ignorePastDays = True):
 
         consumption = 0.
         costs = 0.
-        last_time = record[-1][0]
+        last_time = record[0][0]
         electric_tarif = CostTable()
         logging.debug(f"calcCosts() - Cost table\n{electric_tarif}")
-        for time, consumed in reversed(record):
+        for time, consumed in record:
             costs+= electric_tarif.price(start_clock = last_time, end_clock = time, consumed_kwH = consumed)
             consumption+=consumed
             last_time = time
