@@ -25,8 +25,6 @@ def copyFromJSONtoSqlite(sqlite_dev:list,
 if __name__ == "__main__":
     from sync_database import setupSmartDevices, setupArgParser
     args = setupArgParser().parse_args()
-    sqlite_dev = setupSmartDevices(db_file=args.dataBase)
-
     copyFromJSONtoSqlite(sqlite_dev = setupSmartDevices(db_file=args.dataBase),
                          device_json = args.deviceJSON,
                          record_dir = "data_records/")

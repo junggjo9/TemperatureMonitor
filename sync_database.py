@@ -375,7 +375,8 @@ if __name__ == "__main__":
         ### Re-evaluate the summaries
         summary_updated = False
         for device in devices:
-            if (datetime.now() - device.latestRecord).total_seconds() < 120000:
+            ### Check whether there was an update
+            if (datetime.now() - device.latestRecord).total_seconds() < 60:
                 from curve_analysis import updateSummaryTable
                 updateSummaryTable(device = device)
                 summary_updated = True
