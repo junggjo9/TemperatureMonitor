@@ -207,7 +207,6 @@ class SmartHomeDevice(Thread):
         self.__shut_down = self.api_version is None
         current_ip = "0.0.0.0"
         while not self.__shut_down: 
-            continue
             if current_ip != self.ip_address:
                 logging.info(f"run() - {self.name}'s IP address updated from {current_ip} to {self.ip_address}.")
                 self.__tuya_connection = None
@@ -217,8 +216,7 @@ class SmartHomeDevice(Thread):
             if not pingIP(current_ip):
                 sleep(1)
                 continue
-            #
-            #
+
             if self.__tuya_connection is None:
                 try:
                     import tinytuya
@@ -389,16 +387,19 @@ if __name__ == "__main__":
             curves = ["va_temperature", "va_humidity"]
             from plot_sensors import launchPlottingChain
             for curve in curves:
+                logging.info(f"sync_database - Plot curve {curve}")           
                 launchPlottingChain(devices = devices,
                                     curve = curve,
                                     outFolder = args.plotFolder,
                                     singleCurves = True,
                                     plotPeriod = 7)
+            from plot_electricity import electricityPlot
+            electricityPlot(devices = devices, outFolder = args.plotFolder)
         try:
             sleep(60 *( 1 + summary_updated))
         except KeyboardInterrupt:
             for dev in devices:
                 dev.shutDown()
-            
+        logging.info("sync_database - Service finished.")
     
     

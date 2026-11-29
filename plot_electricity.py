@@ -19,16 +19,19 @@ def setupArgParser():
     return parser
 
 
-if __name__ == "__main__":
-    args = setupArgParser().parse_args()
-    devices = setupSmartDevices(db_file=args.dataBase)
+
+
+
+def electricityPlot(devices:list,
+                    outFolder:str,
+                    variable:str="add_ele"):
     db = devices[0].dbConnection
 
     now = datetime.now()
     plots = []
 
     for d_field in db.loadVariables():
-        if d_field.name != args.variable: continue
+        if d_field.name != variable: continue
 
         ### Only consider the devices that have consumption summaries stored (mean = kWh, stdDev = costs)
         dev_records = {}
@@ -52,10 +55,10 @@ if __name__ == "__main__":
         while month_start <= now:
             month_end = month_start + relativedelta(months=1)
             tag = month_start.strftime('%b%y')
-            consumptionPlot = PlotContent(plot_path=f"{args.outFolder}/electricity/consumption_{tag}.pdf",
+            consumptionPlot = PlotContent(plot_path=f"{outFolder}/electricity/consumption_{tag}.pdf",
                                           title=f"Electricity consumption {month_start.strftime('%B %Y')} - last update {now.strftime('%d.%m.%y %H:%M')}",
                                           xLabel="date", yLabel="daily consumption [kWh]", xDateFormat="%d.%m.%y")
-            costPlot = PlotContent(plot_path=f"{args.outFolder}/electricity/costs_{tag}.pdf",
+            costPlot = PlotContent(plot_path=f"{outFolder}/electricity/costs_{tag}.pdf",
                                    title=f"Electricity costs {month_start.strftime('%B %Y')} - last update {now.strftime('%d.%m.%y %H:%M')}",
                                    xLabel="date", yLabel="daily costs [€]", xDateFormat="%d.%m.%y")
 
@@ -77,3 +80,11 @@ if __name__ == "__main__":
             month_start = month_end
 
     drawPlots(plots)
+
+
+if __name__ == "__main__":
+    args = setupArgParser().parse_args()
+    electricityPlot(devices = setupSmartDevices(db_file=args.dataBase),
+                    variable = args.variable,
+                    outFolder = args.outFolder)
+
