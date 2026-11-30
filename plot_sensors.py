@@ -257,7 +257,7 @@ def launchPlottingChain(devices: list,
                 dev_histo = Histogram(times=[t for t, _ in time_series], values=[x  for _, x in time_series],  
                                         label="{name} room ({mean:.1f} $\\pm$ {stdDev:.1f} {unit}){extra}".format(
                                                 name = dev.name, mean=mean, stdDev=stdDev, unit=d_field.unit,
-                                                extra = f", too cold: {timedelta(seconds=coldTime)}" if coldTime is not None and coldTime > 60*60*2 else "" ) )
+                                                extra = f", too cold: {timedelta(seconds=int(coldTime))}" if coldTime is not None and coldTime > 60*60*2 else "" ) )
 
                 if singleCurves and (not exists(figure_name) or (now - today).days <=1):
                     deviceCurve = PlotContent(plot_path=figure_name, yLabel=yLabel, xDateFormat="%H:%M",

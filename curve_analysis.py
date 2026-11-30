@@ -257,7 +257,8 @@ def calcCosts(device, field, ignorePastDays = True):
 
 def updateSummaryTable(device, 
                        ignorePastDays = False,
-                       avg_observables = ["va_humidity", "va_temperature"]):
+                       avg_observables = ["va_humidity", "va_temperature", "cur_voltage",
+                                          "cur_current", "cur_power"]):
     logging.debug(f"updateSummaryTable() - Analyze device {device.name} that stores data {device.earliestRecord.strftime('%d.%m.%y %H:%M')} until {device.latestRecord.strftime('%d.%m.%y %H:%M')}")
     for var in device.dataFields:
         if var.name in avg_observables: 

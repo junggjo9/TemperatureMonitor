@@ -369,6 +369,7 @@ if __name__ == "__main__":
             system(f"rm {stop_file}")
         
         #### Check first whether there are new entries from the cloud
+        old_cloud_time_stamp = cloud_time_stamp
         cloud_time_stamp = checkCloudUpdate(sqlite_dev = devices,
                                             device_json = args.deviceJSON,
                                             record_dir = args.jsonRecords,
@@ -378,13 +379,15 @@ if __name__ == "__main__":
         summary_updated = False
         for device in devices:
             ### Check whether there was an update
-            if (datetime.now() - device.latestRecord).total_seconds() < 60:
+            if (datetime.now() - device.latestRecord).total_seconds() < 60 or \
+                (cloud_time_stamp - old_cloud_time_stamp).total_seconds() > 60:
                 from curve_analysis import updateSummaryTable
                 updateSummaryTable(device = device, ignorePastDays = True)
                 summary_updated = True
                 
         if summary_updated:
-            curves = ["va_temperature", "va_humidity"]
+            curves = ["va_humidity", "va_temperature", "cur_voltage",
+                      "cur_current", "cur_power"]
             from plot_sensors import launchPlottingChain
             for curve in curves:
                 logging.info(f"sync_database - Plot curve {curve}")           
