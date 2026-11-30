@@ -80,7 +80,7 @@ class CostTable(object):
       
             
         
-        logging.info(f"Price evalation time interval: {timedelta(seconds=interval)},  electricity: {consumed_kwH},  {start_clock.strftime('%d.%m.%y %H:%M:%S')} ({slot_a}), {end_clock.strftime('%d.%m.%y %H:%M:%S')} ({slot_b})")
+        logging.debug(f"Price evalation time interval: {timedelta(seconds=interval)},  electricity: {consumed_kwH},  {start_clock.strftime('%d.%m.%y %H:%M:%S')} ({slot_a}), {end_clock.strftime('%d.%m.%y %H:%M:%S')} ({slot_b})")
         
         if slot_b < slot_a or slot_b >= self.nSlots:
             raise RuntimeError(f"Invalid slot configuration {slot_b} {slot_a}")
@@ -148,7 +148,7 @@ def summaryUpdateNeeded(start_day, record_id, ignorePastDays = True):
              (datetime.fromtimestamp(record_id[0][1]) - start_day).days <= 1
 
 def calcDailyAverage(device, field, ignorePastDays = True):
-    logging.info(f"calcDailyAverage() - Calculate the {field.name}'s daily average recorded by {device.name}")
+    logging.debug(f"calcDailyAverage() - Calculate the {field.name}'s daily average recorded by {device.name}")
     start_day = device.earliestRecord.replace(hour=0, minute=0, second =0, microsecond=0)
     end_day = device.latestRecord.replace(hour=23, minute=59, second=59, microsecond=99)
     now =datetime.now()
@@ -185,7 +185,7 @@ def calcDailyAverage(device, field, ignorePastDays = True):
             interval = periodBelowThreshold(time_series)
             table_values+=[interval]
             table_columns+=["alarmPeriod"]
-            logging.info(f"calcDailyAverage() - Calculated mean {mean:.2f} +- {stdDev:.2f} for {start_day.strftime('%d.%m.%y')}. Found a period of {timedelta(seconds=interval)} below 18 degrees")
+            logging.debug(f"calcDailyAverage() - Calculated mean {mean:.2f} +- {stdDev:.2f} for {start_day.strftime('%d.%m.%y')}. Found a period of {timedelta(seconds=interval)} below 18 degrees")
         else:
             logging.debug(f"calcDailyAverage() - Calculated mean {mean:.2f} +- {stdDev:.2f}")
 

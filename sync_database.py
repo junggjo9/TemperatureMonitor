@@ -380,7 +380,7 @@ if __name__ == "__main__":
             ### Check whether there was an update
             if (datetime.now() - device.latestRecord).total_seconds() < 60:
                 from curve_analysis import updateSummaryTable
-                updateSummaryTable(device = device)
+                updateSummaryTable(device = device, ignorePastDays = True)
                 summary_updated = True
                 
         if summary_updated:
@@ -400,6 +400,6 @@ if __name__ == "__main__":
         except KeyboardInterrupt:
             for dev in devices:
                 dev.shutDown()
-        logging.info("sync_database - Service finished.")
+    logging.info("sync_database - Service finished.")
     
     

@@ -135,7 +135,7 @@ def drawPlots(plots):
         fig.tight_layout()
         if len(dirname(plot.plotPath)): makedirs(dirname(plot.plotPath), exist_ok=True)
         fig.savefig(plot.plotPath, dpi=300, bbox_inches="tight")
-        logging.info(f"Saved {plot.plotPath}")
+        logging.info(f"drawPlots() - Saved {plot.plotPath}")
         plt.close(fig)
 
 
@@ -215,9 +215,8 @@ def launchPlottingChain(devices: list,
         ### Next plot curves per date
         start_day = start_day.replace(hour=0, minute=0, second =0, microsecond=0)
         end_day = now.replace(hour=23, minute=59, second=59, microsecond=99)
-        logging.info(f"Record ranges from {start_day.strftime('%d.%m.%y')} to {end_day.strftime('%d.%m.%y')}")
-        logging.info((end_day - start_day).days)
-
+        logging.debug(f"Record ranges from {start_day.strftime('%d.%m.%y')} to {end_day.strftime('%d.%m.%y')} --> {(end_day - start_day).days} days")
+    
         for day in range((end_day - start_day).days +1):
             today = start_day + timedelta(days = day)
             summaryPlot = PlotContent(plot_path=f"{outFolder}/daily/{d_field.name}_{today.strftime('%y-%m-%d')}.pdf",
@@ -236,7 +235,7 @@ def launchPlottingChain(devices: list,
                 logging.debug(f"Do not recreate plot for {d_field.name} recorded @ {today.strftime('%d.%m.%y')}")
                 continue
             
-            logging.info(f"Check device records @ {today.strftime('%d.%m.%y')} ")
+            logging.debug(f"launchPlottingChain() - Check device records @ {today.strftime('%d.%m.%y')} ")
             for dev in devices:
                 figure_name=f"{outFolder}/daily/{dev.name}/{d_field.name}_{today.strftime('%d.%m.%y')}.pdf"
                 stored_avg = dev.sqlDB.fetchFromTable(tableName="average_values",
@@ -274,7 +273,7 @@ def launchPlottingChain(devices: list,
             if summaryPlot.nHistos > 0: plots.append(summaryPlot)
            
         
-        logging.info("Daily curves finished. Summary values")
+        logging.debug("launchPlottingChain() - Daily curves finished. Summary values")
 
         start_month = start_day.replace(day=1)
         for month in range (relativedelta(end_day, start_month).months +1):
