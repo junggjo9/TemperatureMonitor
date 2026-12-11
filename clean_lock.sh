@@ -12,9 +12,8 @@ echo ${log_file}
 cp ${db_file} ${base_folder}/backups/database_${now}.db
 echo "cp ${db_file} ${base_folder}/backups/database_${now}.db" >> ${log_file}
 
-devices=""
+devices="Bath Bedroom Corridor HeaterFoncia1 HeaterFoncia2 Kitchen Living Office Outside RadiatorLeroy RadiatorMPI Station"
 
-exit
 db_lock="${base_folder}/db.lock"
 if [ -f ${db_lock} ];then
    rm ${db_lock}
