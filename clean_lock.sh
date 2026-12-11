@@ -2,14 +2,22 @@
 
 base_folder="/home/user/TemperatureMonitoring/data_records/"
 
-db_file="${base_folder}/database.db"
-today=`date --iso`
+db_file="${base_folder}/records.db"
 
-cp ${db_filer} ${base_folder}/backups/database_${today}.db
+now=$(python -c "from datetime import datetime; print(datetime.now().strftime('%d%m%y_%H%M%S'))")
+log_file="/var/www/html/temperature_flat/logs/cleanup_${now}.log"
+echo ${log_file}
+
+
+cp ${db_file} ${base_folder}/backups/database_${now}.db
+echo "cp ${db_file} ${base_folder}/backups/database_${now}.db" >> ${log_file}
+
 
 db_lock="${base_folder}/db.lock"
 if [ -f ${db_lock} ];then
-   rm db_lock
-done
+   rm ${db_lock}
+   echo "rm ${db_lock}" >> ${log_file}
+fi
+echo "Script done " >> ${log_file}
 
-
+/home/user/TemperatureMonitoring/download.sh

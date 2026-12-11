@@ -21,5 +21,3 @@ if [ ${result} -ne 0 ];then
     head ../compile.log
     exit 1
 fi
-
-#### python curve_analysis.py >> ${log_file} 2>&1

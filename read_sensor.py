@@ -115,7 +115,7 @@ class DeviceData(object):
     @property
     def local_key(self): return self.__key
     @property
-    def ip(self): return  deviceIP(self.mac_address) if len(self.mac_address) else "255.255.255.3"
+    def ip(self): return deviceIP(self.mac_address)
     @property
     def empty(self): return self.__empty
     @property
@@ -396,7 +396,8 @@ def deviceIP(mac:str,
                 logging.debug(f"deviceIP() - IP {dev_ip} is assigned to MAC {dev_mac}")
                 if dev_mac == mac:
                     return dev_ip
-    raise RuntimeError(f"Failed to find the IP address assigned to {mac}")
+    logging.warning(f"Failed to find the IP address assigned to {mac}")
+    return "0.0.0.0"
 
 def pingIP(ip):
     return system(f"ping -c 1 {ip} > /dev/null 2>&1") ==0
