@@ -237,7 +237,7 @@ def launchPlottingChain(devices: list,
             
             logging.debug(f"launchPlottingChain() - Check device records @ {today.strftime('%d.%m.%y')} ")
             for dev in devices:
-                figure_name=f"{outFolder}/{dev.name}/daily/{d_field.name}_{today.strftime('%y-%m-%d')}.pdf"
+                figure_name=f"{outFolder}/devices/{dev.name}/daily/{d_field.name}_{today.strftime('%y-%m-%d')}.pdf"
                 stored_avg = dev.sqlDB.fetchFromTable(tableName="average_values",
                                                         columns=["mean", "stdDev"] + (["alarmPeriod"] if curve == "temperature" else []),
                                                         conditions=[f"device={dev.device_id}",
