@@ -162,7 +162,7 @@ class DeviceData(object):
     def load_local_db(self, db_folder, time_out: timedelta = timedelta(minutes = 15)):
         ### Check whether a device file is stored in the directory
         self.__db_file = f"{db_folder}/{self.name}.json"
-        if not os.path.exists(self.__db_file):
+        if not exists(self.__db_file):
             logging.debug(f"No data has been stored for {self.name}")
             return 0
 
@@ -352,7 +352,7 @@ class DeviceData(object):
             json.dump(persitify, f, indent=2)
 
 def loadSensorsFromJSON(json_config, restrict=[]):
-    if not os.path.exists(json_config):
+    if not exists(json_config):
         logging.error(f"The device JSON configuration file {json_config} does not exist")
         exit(1)
     devices = []
@@ -388,6 +388,8 @@ def deviceIP(mac:str,
                        "/var/lib/kea/kea-leases4.csv.2"]):
     logging.debug(f"Look up IP assigned to '{mac}'")
     for l_file in leases:
+        if not exists(l_file): 
+            continue
         with open(l_file, 'r') as f:
             for line in f:
                 tokens = line.split(",")
@@ -397,7 +399,7 @@ def deviceIP(mac:str,
                 if dev_mac == mac:
                     return dev_ip
     logging.warning(f"Failed to find the IP address assigned to {mac}")
-    return "0.0.0.0"
+    return "255.255.255.4"
 
 def pingIP(ip):
     return system(f"ping -c 1 {ip} > /dev/null 2>&1") ==0
@@ -422,7 +424,7 @@ if __name__ =="__main__":
 
     args = setupArgParser().parse_args()
 
-    if not os.path.exists(args.dbFolder):
+    if not exists(args.dbFolder):
         logging.debug(f" Create database directory {args.dbFolder}")
         if not os.mkdir(args.dbFolder):
             logging.warning("Failed to create database directory")
